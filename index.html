@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>自行车原理 3D 实验室 — 刹车 & 变速</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚲</text></svg>">
+<style>
+  :root{
+    --panel-bg: rgba(18,20,26,.88);
+    --panel-border: rgba(255,255,255,.09);
+    --accent: #ff5a3c;
+    --accent2: #4da3ff;
+    --text: #e8eaf0;
+    --text-dim: #9aa1b0;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0d0f14;
+    font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:var(--text)}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+
+  /* ---------- 标题 ---------- */
+  #title{
+    position:fixed;top:18px;left:22px;pointer-events:none;z-index:10;
+  }
+  #title h1{font-size:20px;font-weight:700;letter-spacing:1px}
+  #title h1 em{color:var(--accent);font-style:normal}
+  #title p{font-size:12px;color:var(--text-dim);margin-top:4px}
+
+  /* ---------- 仪表盘 ---------- */
+  #dash{
+    position:fixed;left:22px;bottom:20px;z-index:10;display:flex;gap:12px;
+  }
+  .gauge{
+    background:var(--panel-bg);border:1px solid var(--panel-border);
+    border-radius:12px;padding:10px 16px;min-width:96px;text-align:center;
+    backdrop-filter:blur(8px);
+  }
+  .gauge .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+  .gauge .v small{font-size:11px;font-weight:400;color:var(--text-dim);margin-left:2px}
+  .gauge .k{font-size:11px;color:var(--text-dim);margin-top:2px}
+  .gauge.warn .v{color:#ff5a3c}
+
+  /* ---------- 右侧控制面板 ---------- */
+  #panel{
+    position:fixed;top:16px;right:16px;bottom:16px;width:330px;z-index:10;
+    background:var(--panel-bg);border:1px solid var(--panel-border);
+    border-radius:16px;backdrop-filter:blur(10px);
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  #tabs{display:flex;border-bottom:1px solid var(--panel-border)}
+  #tabs button{
+    flex:1;background:none;border:none;color:var(--text-dim);padding:12px 0;
+    font-size:14px;cursor:pointer;font-family:inherit;border-bottom:2px solid transparent;
+  }
+  #tabs button.active{color:var(--text);border-bottom-color:var(--accent);font-weight:700}
+  #panel-body{flex:1;overflow-y:auto;padding:16px 18px 24px}
+  #panel-body::-webkit-scrollbar{width:6px}
+  #panel-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:3px}
+
+  .tab-page{display:none}
+  .tab-page.active{display:block}
+
+  h3{font-size:13px;color:var(--text-dim);margin:18px 0 8px;font-weight:600;
+     text-transform:uppercase;letter-spacing:.5px}
+  h3:first-child{margin-top:0}
+
+  .row{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .row label{font-size:13px;min-width:72px}
+  .row output{font-size:12px;color:var(--accent2);min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+  input[type=range]{flex:1;accent-color:var(--accent);height:4px;cursor:pointer}
+  input[type=range].blue{accent-color:var(--accent2)}
+
+  .btn-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+  .btn-row button{
+    background:rgba(255,255,255,.06);border:1px solid var(--panel-border);
+    color:var(--text);border-radius:8px;padding:7px 10px;font-size:12px;cursor:pointer;
+    font-family:inherit;transition:all .15s;
+  }
+  .btn-row button:hover{background:rgba(255,255,255,.13)}
+  .btn-row button.sel{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+  .btn-row.blue button.sel{background:var(--accent2);border-color:var(--accent2)}
+
+  .info-card{
+    background:rgba(255,255,255,.05);border:1px solid var(--panel-border);
+    border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.75;
+    color:#c9cfdb;margin:8px 0;
+  }
+  .info-card b{color:var(--text)}
+  .info-card .hl{color:var(--accent)}
+  .info-card .hl2{color:var(--accent2)}
+  .formula{
+    background:rgba(77,163,255,.1);border-left:3px solid var(--accent2);
+    padding:8px 10px;border-radius:6px;font-size:12.5px;margin:8px 0;
+    font-variant-numeric:tabular-nums;line-height:1.7;
+  }
+  table.spec{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+  table.spec td{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.06)}
+  table.spec td:last-child{text-align:right;color:var(--accent2);font-variant-numeric:tabular-nums}
+
+  .stage{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;
+    background:rgba(255,255,255,.08);margin-left:6px}
+  .stage.on{background:var(--accent);color:#fff}
+
+  /* svg 示意图 */
+  .schema{width:100%;margin:6px 0;border-radius:10px;background:rgba(255,255,255,.04);
+    border:1px solid var(--panel-border)}
+
+  /* ---------- 视角按钮 ---------- */
+  #views{
+    position:fixed;left:50%;transform:translateX(-50%);bottom:20px;z-index:10;
+    display:flex;gap:8px;background:var(--panel-bg);border:1px solid var(--panel-border);
+    border-radius:12px;padding:8px;backdrop-filter:blur(8px);
+  }
+  #views button{
+    background:none;border:1px solid transparent;color:var(--text-dim);border-radius:8px;
+    padding:7px 13px;font-size:12.5px;cursor:pointer;font-family:inherit;transition:all .15s;
+  }
+  #views button:hover{color:var(--text);background:rgba(255,255,255,.07)}
+  #views button.sel{color:#fff;background:rgba(255,90,60,.25);border-color:rgba(255,90,60,.5)}
+
+  /* CSS2D 标注 */
+  .tag3d{
+    background:rgba(15,17,23,.85);border:1px solid rgba(255,255,255,.18);
+    color:#fff;font-size:11px;padding:3px 9px;border-radius:20px;white-space:nowrap;
+    pointer-events:none;backdrop-filter:blur(4px);
+  }
+  .tag3d.hot{border-color:var(--accent);color:#ffb4a4}
+
+  #loading{
+    position:fixed;inset:0;background:#0d0f14;z-index:100;display:flex;
+    align-items:center;justify-content:center;flex-direction:column;gap:14px;
+    transition:opacity .5s;
+  }
+  #loading .spin{width:36px;height:36px;border:3px solid rgba(255,255,255,.15);
+    border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #loading p{color:var(--text-dim);font-size:13px}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="loading"><div class="spin"></div><p>正在装配自行车…</p></div>
+
+<div id="title">
+  <h1>🚲 自行车原理 <em>3D 实验室</em></h1>
+  <p>拖动旋转 · 滚轮缩放 · 右侧面板操作刹车与变速</p>
+</div>
+
+<div id="dash">
+  <div class="gauge"><div class="v" id="g-speed">0.0<small>km/h</small></div><div class="k">车速</div></div>
+  <div class="gauge"><div class="v" id="g-cad">60<small>rpm</small></div><div class="k">踏频</div></div>
+  <div class="gauge"><div class="v" id="g-ratio">—<small></small></div><div class="k">传动比</div></div>
+  <div class="gauge" id="g-brake-card"><div class="v" id="g-brake">0<small>%</small></div><div class="k">制动力</div></div>
+</div>
+
+<div id="views">
+  <button data-view="all" class="sel">整车</button>
+  <button data-view="frontBrake">前刹特写</button>
+  <button data-view="discBrake">碟刹特写</button>
+  <button data-view="drivetrain">变速特写</button>
+  <button data-view="labels">标注 开/关</button>
+</div>
+
+<div id="panel">
+  <div id="tabs">
+    <button data-tab="ride" class="active">骑行</button>
+    <button data-tab="brake">刹车原理</button>
+    <button data-tab="shift">变速原理</button>
+  </div>
+  <div id="panel-body">
+
+    <!-- ============ 骑行 ============ -->
+    <div class="tab-page active" id="tab-ride">
+      <h3>踩踏</h3>
+      <div class="row">
+        <label>踏频</label>
+        <input type="range" id="cadence" min="0" max="120" value="60">
+        <output id="cadence-out">60 rpm</output>
+      </div>
+      <div class="info-card">
+        踏频是每分钟蹬踏的圈数。车速由 <b>踏频 × 传动比 × 车轮周长</b> 决定——
+        这正是变速系统存在的意义：同样的踏频，换不同挡位可以得到完全不同的速度和省力程度。
+      </div>
+      <h3>当前状态</h3>
+      <div class="formula" id="ride-formula">—</div>
+      <div class="info-card">
+        💡 试试看：切到「变速原理」换挡，或切到「刹车原理」拉刹车，
+        左下角仪表盘会实时变化。左键拖动旋转视角，底部按钮可跳到特写机位。
+      </div>
+    </div>
+
+    <!-- ============ 刹车 ============ -->
+    <div class="tab-page" id="tab-brake">
+      <h3>操作刹把</h3>
+      <div class="row">
+        <label>前刹 (圈刹)</label>
+        <input type="range" id="brakeF" min="0" max="100" value="0">
+        <output id="brakeF-out">0%</output>
+      </div>
+      <div class="row">
+        <label>后刹 (碟刹)</label>
+        <input type="range" id="brakeR" min="0" max="100" value="0">
+        <output id="brakeR-out">0%</output>
+      </div>
+      <div style="font-size:11px;color:var(--text-dim);margin:2px 0 6px">
+        状态：<span id="brakeF-stage" class="stage">前刹松开</span><span id="brakeR-stage" class="stage">后刹松开</span>
+      </div>
+
+      <h3>力的传递链路</h3>
+      <div class="info-card">
+        <b>① 杠杆放大</b>：手指捏刹把，刹把是一个杠杆，把手指约 <span class="hl">100 N</span> 的力放大约
+        <span class="hl">4 倍</span> 传给刹车线（或液压油）。<br>
+        <b>② 传导</b>：钢索被拉动（圈刹）/ 油压沿油管传递（碟刹），把力送到车轮旁的执行机构。<br>
+        <b>③ 夹紧</b>：夹器双臂收拢，把摩擦块压向摩擦面——圈刹压<b>轮圈侧面</b>，碟刹压<b>碟盘</b>。<br>
+        <b>④ 摩擦生热</b>：摩擦力对转动的车轮做负功，把动能转化为<span class="hl">热能</span>，车轮减速。
+      </div>
+
+      <svg class="schema" viewBox="0 0 300 110" xmlns="http://www.w3.org/2000/svg">
+        <text x="10" y="16" fill="#9aa1b0" font-size="9">刹把杠杆：支点近、力臂长 → 省力费距离</text>
+        <line x1="30" y1="80" x2="150" y2="50" stroke="#e8eaf0" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="30" cy="80" r="5" fill="#4da3ff"/>
+        <text x="18" y="98" fill="#4da3ff" font-size="9">支点</text>
+        <path d="M140 38 L140 20" stroke="#ff5a3c" stroke-width="2" marker-end="url(#ar)"/>
+        <text x="118" y="14" fill="#ff5a3c" font-size="9">手指 F</text>
+        <path d="M48 70 L48 88" stroke="#ffc14d" stroke-width="2"/>
+        <text x="54" y="98" fill="#ffc14d" font-size="9">刹车线 ≈4F</text>
+        <defs><marker id="ar" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
+          <path d="M0 0 L6 3 L0 6 z" fill="#ff5a3c"/></marker></defs>
+        <text x="180" y="60" fill="#9aa1b0" font-size="9">力臂比 L₁/L₂ ≈ 4</text>
+        <text x="180" y="75" fill="#9aa1b0" font-size="9">拉线力 = F × L₁/L₂</text>
+      </svg>
+
+      <h3>实时物理量</h3>
+      <table class="spec">
+        <tr><td>前刹状态（观察夹臂与轮圈的间隙）</td><td id="padF">间隙 2.0 mm</td></tr>
+        <tr><td>后刹状态（观察来令片与碟盘）</td><td id="padR">间隙 0.6 mm</td></tr>
+        <tr><td>总减速度</td><td id="decel">0.0 m/s²</td></tr>
+        <tr><td>摩擦功率（转化为热）</td><td id="heat">0 W</td></tr>
+      </table>
+
+      <h3>圈刹 vs 碟刹</h3>
+      <div class="info-card">
+        <b class="hl">圈刹</b>：摩擦面在轮圈边缘，<b>半径大 → 同样摩擦力产生的制动力矩大</b>，
+        结构轻、便宜；但雨天轮圈沾水打滑，长下坡会把轮圈刹得发烫。<br>
+        <b class="hl2">碟刹</b>：摩擦面是独立碟盘，半径小需更大夹紧力（所以多用<b>液压</b>），
+        但不受雨水泥浆影响、散热好、手感线性——观察后轮碟盘，用力刹车时它会「发红」示意升温。
+      </div>
+      <div class="formula">
+        制动力矩 τ = μ × N × r<br>
+        μ 摩擦系数 · N 夹紧正压力 · r 摩擦面半径<br>
+        圈刹 r≈33cm，碟刹 r≈8cm → 碟刹需要约 4 倍夹紧力
+      </div>
+    </div>
+
+    <!-- ============ 变速 ============ -->
+    <div class="tab-page" id="tab-shift">
+      <h3>前变速 · 牙盘（曲柄上的大盘）</h3>
+      <div class="btn-row" id="front-gears"></div>
+      <h3>后变速 · 飞轮（后轮上的齿轮组）</h3>
+      <div class="btn-row blue" id="rear-gears"></div>
+
+      <h3>当前齿比</h3>
+      <div class="formula" id="gear-formula">—</div>
+
+      <div class="info-card">
+        <b>变速的本质是改变杠杆（齿比）</b>：链条把牙盘的转动传给飞轮。
+        牙盘转一圈，链条走过的节数 = 牙盘齿数；这些节数会让飞轮转
+        <b>牙盘齿数 ÷ 飞轮齿数</b> 圈——这就是传动比。<br>
+        <span class="hl">大盘 + 小飞轮</span> → 蹬一圈车轮转很多圈：<b>速度快、踩着重</b>（下坡/冲刺）。<br>
+        <span class="hl2">小盘 + 大飞轮</span> → 蹬一圈车轮才转一点：<b>省力、速度慢</b>（爬坡）。
+      </div>
+
+      <h3>后拨是怎么让链条跳挡的？</h3>
+      <div class="info-card">
+        观察后轮处的<b>后拨（变速器）</b>，它有两个小导轮：<br>
+        <b>① 上导轮（导向轮）</b>：紧贴飞轮下方。换挡时变速线拉动平行四边形连杆，
+        使整个导轮架<b>横向平移</b>，把正在行进的链条「推」到旁边的飞轮片上——
+        链条是被<b>逼着爬上/滑下</b>相邻齿片的，所以换挡必须在踩动时进行。<br>
+        <b>② 下导轮（张力轮）</b>：挂在弹簧摆臂上。不同飞轮片周长不同，需要的链条长度不同，
+        摆臂像<b>自动收线器</b>一样转动，随时把多余的链条收紧。换挡时注意看摆臂角度的变化！
+      </div>
+
+      <svg class="schema" viewBox="0 0 300 120" xmlns="http://www.w3.org/2000/svg">
+        <text x="10" y="14" fill="#9aa1b0" font-size="9">俯视：上导轮横移，把链条推向相邻飞轮</text>
+        <g id="svg-cogs"></g>
+        <rect x="40" y="78" width="200" height="6" rx="3" fill="#c9cfdb" opacity=".85"/>
+        <rect id="svg-guide" x="130" y="72" width="18" height="18" rx="4" fill="#ff5a3c"/>
+        <text x="152" y="86" fill="#ff5a3c" font-size="9">上导轮(横移)</text>
+        <text x="10" y="112" fill="#9aa1b0" font-size="9">← 大飞轮(爬坡)　　　　　　　小飞轮(高速) →</text>
+      </svg>
+
+      <h3>齿比一览（点击试试每一挡）</h3>
+      <table class="spec" id="ratio-table"></table>
+    </div>
+
+  </div>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
